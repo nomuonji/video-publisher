@@ -90,17 +90,11 @@ jobs:
               return original_open(*args,**kwargs)
           av.open=compatible_open
           model=WhisperModel("base.en",device="cpu",compute_type="int8")
-          segs,info=model.transcribe("/tmp/ig-preview.media",language="en",word_timestamps=True,beam_size=5,condition_on_previous_text=False,clip_timestamps="0,100")
+          segs,info=model.transcribe("/tmp/ig-preview.media",language="en",word_timestamps=True,beam_size=5,condition_on_previous_text=False,clip_timestamps="0,178")
           words=[(re.sub(r"[^a-z]","",w.word.lower()),round(w.start,2),round(w.end,2)) for s in segs for w in s.words]
-          targets=[["let","me","love","you"]]
+          targets=[["call","me","a","fool"],["let","me","love","you"],["canceling","all","of","my","plans"],["cancelling","all","of","my","plans"],["love","you"]]
           import json
           for target in targets:
               hits=[words[i:i+len(target)] for i in range(len(words)-len(target)+1) if [w[0] for w in words[i:i+len(target)]]==target]
               print(json.dumps({"target":" ".join(target),"hits":hits}))
           PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: encrypted-second-track-review
-          path: private-review/source.cms
-          retention-days: 1
-          if-no-files-found: error
