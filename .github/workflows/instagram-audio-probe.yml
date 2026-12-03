@@ -26,7 +26,7 @@ jobs:
           import { google } from 'googleapis';
           import { JWT } from 'google-auth-library';
           const log = (x) => console.log(JSON.stringify(x));
-          const queries = [''];
+          const queries = ['', 'english vocals', 'pop vocal', 'indie pop', 'rock vocal', 'soul', 'hip hop', 'christmas vocal', 'love song', 'dance pop'];
           const timeout = () => AbortSignal.timeout(12000);
           async function checkPreview(url) {
             if (!url || !/^https:\/\//i.test(url)) return { available: false };
@@ -76,37 +76,8 @@ jobs:
                 const r=await fetch('https://graph.facebook.com/v22.0/ig_audio?'+p,{signal:timeout()});
                 const j=await r.json();
                 if (!r.ok || j.error) { log({route:'meta',tokenKind,status:r.status,errorCode:j.error?.code,errorSubcode:j.error?.error_subcode}); break; }
-                await report('meta',query,j.audio);
                 const rows=Array.isArray(j.audio)?j.audio:[];
-                const picks=[...rows.filter(t=>/wham|xg|sixTONES|snow man/i.test(t.display_artist||'')).slice(0,4),...rows.filter(t=>t.download_url).slice(0,2)];
-                for(const t of picks){
-                  const aid=t.audio_id||t.id;
-                  if(!aid)continue;
-                  const pp=new URLSearchParams({user_id:String(a.id),access_token:token});
-                  const rr=await fetch('https://graph.facebook.com/v22.0/'+encodeURIComponent(aid)+'?'+pp,{signal:timeout()});
-                  const jj=await rr.json();
-                  log({route:'meta-detail',title:t.title,artist:t.display_artist,status:rr.status,errorCode:jj.error?.code,preview:!!jj.download_url,onPlatformPreview:!!jj.on_platform_audio_preview_link,durationMs:jj.duration_in_ms});
-                  if(jj.download_url && t.download_url && /jingle bells|delicious/i.test(t.title||'')){
-                    try{
-                      const res=await fetch(jj.download_url,{signal:timeout()});
-                      const len=Number(res.headers.get('content-length'));
-                      if(!res.ok || (len>15000000)){log({route:'preview-file',title:t.title,status:res.status,skipped:true});continue;}
-                      const bytes=new Uint8Array(await res.arrayBuffer());
-                      if(bytes.length>15000000){log({route:'preview-file',title:t.title,skipped:true});continue;}
-                      const fs=await import('node:fs/promises');
-                      const os=await import('node:os');
-                      const path=await import('node:path');
-                      const {spawnSync}=await import('node:child_process');
-                      const dir=await fs.mkdtemp(path.join(os.tmpdir(),'ig-audio-preview-'));
-                      try{
-                        const f=path.join(dir,'preview.mp4');
-                        await fs.writeFile(f,bytes);
-                        const probe=spawnSync('ffprobe',['-v','error','-show_entries','format=duration:stream=codec_type,codec_name','-of','json',f],{encoding:'utf8',timeout:10000});
-                        log({route:'preview-file',title:t.title,status:res.status,bytes:bytes.length,probeExit:probe.status,media:probe.status===0?JSON.parse(probe.stdout):null});
-                      }finally{await fs.rm(dir,{recursive:true,force:true});}
-                    }catch{log({route:'preview-file',title:t.title,failed:true});}
-                  }
-                }
+                log({route:'catalog',query:query||'trending',count:rows.length,tracks:rows.map(t=>({title:t.title,artist:t.display_artist,durationMs:t.duration_in_ms,preview:Boolean(t.download_url),onPlatformPreview:Boolean(t.on_platform_audio_preview_link)}))});
               }
             }
           }
