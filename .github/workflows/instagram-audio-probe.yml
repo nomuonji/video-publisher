@@ -1,4 +1,4 @@
-name: Instagram audio private review source
+name: Instagram vocal timing probe
 on:
   push:
     branches: ['probe/instagram-audio-20261203']
@@ -15,7 +15,9 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Resolve exact track and encrypt temporary preview for private editing review
+      - name: Install local speech alignment
+        run: python -m pip install --quiet faster-whisper
+      - name: Locate short lyric excerpt in actual song
         env:
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
         shell: bash
@@ -72,16 +74,20 @@ jobs:
             const bytes=Buffer.from(await res.arrayBuffer());
             if(bytes.length<10000||bytes.length>15000000)throw new Error('Unexpected preview size');
             await fs.writeFile('/tmp/ig-preview.media',bytes);
-            await fs.mkdir('private-review',{recursive:true});
-            const enc=spawnSync('openssl',['cms','-encrypt','-binary','-aes256','-in','/tmp/ig-preview.media','-outform','DER','-out','private-review/source.cms','/tmp/review-cert.pem'],{stdio:'ignore'});
-            if(enc.status!==0)throw new Error('Encryption failed');
-            console.log('Encrypted preview bytes: '+bytes.length);
+            // Keep temporary preview only for local audio analysis.
+            console.log('Preview fetched for alignment: '+bytes.length);
           }
           main().catch(e=>{console.error(e.message);process.exitCode=1});
           JS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: encrypted-private-review-source
-          path: private-review/source.cms
-          retention-days: 1
-          if-no-files-found: error
+          python - <<'PY'
+          from faster_whisper import WhisperModel
+          import re
+          model=WhisperModel("base.en",device="cpu",compute_type="int8")
+          segs,info=model.transcribe("/tmp/ig-preview.media",language="en",word_timestamps=True,beam_size=5,condition_on_previous_text=False,clip_timestamps="0,35")
+          words=[(re.sub(r"[^a-z]","",w.word.lower()),round(w.start,2),round(w.end,2)) for s in segs for w in s.words]
+          targets=[["you","miss","me","and","it","shows"],["and","it","shows"],["when","your","eyes","close"]]
+          import json
+          for target in targets:
+              hits=[words[i:i+len(target)] for i in range(len(words)-len(target)+1) if [w[0] for w in words[i:i+len(target)]]==target]
+              print(json.dumps({"target":" ".join(target),"hits":hits}))
+          PY
