@@ -1,4 +1,4 @@
-name: Instagram vocal timing probe
+name: Instagram second-track private review probe
 on:
   push:
     branches: ['probe/instagram-audio-20261203']
@@ -60,9 +60,9 @@ jobs:
             const a=accounts[0],token=a.page_access_token;
             const req=async (path,p)=>{const u=new URL('https://graph.facebook.com/v22.0/'+path);u.search=new URLSearchParams({user_id:String(a.id),access_token:token,...p});const r=await fetch(u,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw new Error('Graph HTTP '+r.status);return r.json()};
             let t;
-            for(const q of ['Feel Me Now','indie pop','Julia Gartha']){
+            for(const q of ['Let Me Love You','love song','Julia Gartha']){
               const j=await req('ig_audio',{audio_type:'music',search_query:q});
-              t=j.audio?.find(x=>x.title?.toLowerCase()==='feel me now'&&x.display_artist?.toLowerCase()==='julia gartha'&&x.download_url);
+              t=j.audio?.find(x=>x.title?.toLowerCase().startsWith('let me love you')&&x.display_artist?.toLowerCase()==='julia gartha'&&x.download_url);
               if(t)break;
             }
             if(!t)throw new Error('Exact track not found');
@@ -74,7 +74,9 @@ jobs:
             const bytes=Buffer.from(await res.arrayBuffer());
             if(bytes.length<10000||bytes.length>15000000)throw new Error('Unexpected preview size');
             await fs.writeFile('/tmp/ig-preview.media',bytes);
-            // Keep temporary preview only for local audio analysis.
+            await fs.mkdir('private-review',{recursive:true});
+            const enc=spawnSync('openssl',['cms','-encrypt','-binary','-aes256','-in','/tmp/ig-preview.media','-outform','DER','-out','private-review/source.cms','/tmp/review-cert.pem'],{stdio:'ignore'});
+            if(enc.status!==0)throw new Error('Encryption failed');
             console.log('Preview fetched for alignment: '+bytes.length);
           }
           main().catch(e=>{console.error(e.message);process.exitCode=1});
@@ -88,11 +90,17 @@ jobs:
               return original_open(*args,**kwargs)
           av.open=compatible_open
           model=WhisperModel("base.en",device="cpu",compute_type="int8")
-          segs,info=model.transcribe("/tmp/ig-preview.media",language="en",word_timestamps=True,beam_size=5,condition_on_previous_text=False,clip_timestamps="0,50")
+          segs,info=model.transcribe("/tmp/ig-preview.media",language="en",word_timestamps=True,beam_size=5,condition_on_previous_text=False,clip_timestamps="0,100")
           words=[(re.sub(r"[^a-z]","",w.word.lower()),round(w.start,2),round(w.end,2)) for s in segs for w in s.words]
-          targets=[["even","in","the","morning"],["you","miss","me","and","it","shows"]]
+          targets=[["let","me","love","you"]]
           import json
           for target in targets:
               hits=[words[i:i+len(target)] for i in range(len(words)-len(target)+1) if [w[0] for w in words[i:i+len(target)]]==target]
               print(json.dumps({"target":" ".join(target),"hits":hits}))
           PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-second-track-review
+          path: private-review/source.cms
+          retention-days: 1
+          if-no-files-found: error
